@@ -22,65 +22,65 @@ using System.Xml.Linq;
 
 namespace Bot_Dofus_1._29._1.Otros.Mapas
 {
-    public class Mapa : IEliminable, IDisposable
+    public class Map : IEliminable, IDisposable
     {
-        public int id { get; set; }
-        public byte anchura { get; set; }
-        public byte altura { get; set; }
+        public int mapId { get; set; }
+        public byte mapWidth { get; set; }
+        public byte mapHeight { get; set; }
         public sbyte x { get; set; }
         public sbyte y { get; set; }
-        public Celda[] celdas;
+        public Cell[] mapCells;
         public Dictionary<MapaTeleportCeldas, List<short>> CellsTeleport;
 
         /** Concurrent para forzar thread-safety **/
-        public ConcurrentDictionary<int, Entidad> entidades;
-        public ConcurrentDictionary<int, ObjetoInteractivo> interactivos;
+        public ConcurrentDictionary<int, Entidad> entities;
+        public ConcurrentDictionary<int, ObjetoInteractivo> interactives;
 
-        public event Action mapa_actualizado;
-        public event Action entidades_actualizadas;
-        private bool disposed = false;
+        public event Action mapRefreshEvent;
+        public event Action entitiesRefreshEvent;
+        private bool _disposed = false;
 
-        public Mapa()
+        public Map()
         {
-            entidades = new ConcurrentDictionary<int, Entidad>();
-            interactivos = new ConcurrentDictionary<int, ObjetoInteractivo>();
+            entities = new ConcurrentDictionary<int, Entidad>();
+            interactives = new ConcurrentDictionary<int, ObjetoInteractivo>();
             CellsTeleport = new Dictionary<MapaTeleportCeldas, List<short>>();
         }
 
-        public void get_Actualizar_Mapa(string paquete)
+        public void GetRefreshMap(string prmPacket)
         {
-            entidades.Clear();
-            interactivos.Clear();
+            entities.Clear();
+            interactives.Clear();
             CellsTeleport.Clear();
 
-            string[] _loc3 = paquete.Split('|');
-            id = int.Parse(_loc3[0]);
+            string[] _loc3 = prmPacket.Split('|');
+            mapId = int.Parse(_loc3[0]);
 
-            FileInfo mapa_archivo = new FileInfo("mapas/" + id + ".xml");
-            if (mapa_archivo.Exists)
+            FileInfo mapFile = new FileInfo("mapas/" + mapId + ".xml");
+            if (mapFile.Exists)
             {
-                XElement archivo_mapa = XElement.Load(mapa_archivo.FullName);
-                anchura = byte.Parse(archivo_mapa.Element("ANCHURA").Value);
-                altura = byte.Parse(archivo_mapa.Element("ALTURA").Value);
-                x = sbyte.Parse(archivo_mapa.Element("X").Value);
-                y = sbyte.Parse(archivo_mapa.Element("Y").Value);
+                XElement xmlMap = XElement.Load(mapFile.FullName);
+                mapWidth = byte.Parse(xmlMap.Element("ANCHURA").Value);
+                mapHeight = byte.Parse(xmlMap.Element("ALTURA").Value);
+                x = sbyte.Parse(xmlMap.Element("X").Value);
+                y = sbyte.Parse(xmlMap.Element("Y").Value);
 
-                Task.Run(() => descomprimir_mapa(archivo_mapa.Element("MAPA_DATA").Value)).Wait();
-                Task.Run(() => getTeleportCell(celdas)).Wait();
+                Task.Run(() => DecompressMap(xmlMap.Element("MAPA_DATA").Value)).Wait();
+                Task.Run(() => getTeleportCell(mapCells)).Wait();
             }
         }
 
-        public string coordenadas => $"[{x},{y}]";
-        public Celda get_Celda_Id(short celda_id) => celdas[celda_id];
-        public bool esta_En_Mapa(string _coordenadas) => _coordenadas == id.ToString() || _coordenadas == coordenadas;
-        public Celda get_Celda_Por_Coordenadas(int x, int y) => celdas.FirstOrDefault(celda => celda.x == x && celda.y == y);
+        public string GetCoordinates => $"[{x},{y}]";
+        public Cell GetCellFromId(short prmCellId) => mapCells[prmCellId];
+        public bool esta_En_Mapa(string _coordenadas) => _coordenadas == mapId.ToString() || _coordenadas == GetCoordinates;
+        public Cell GetCellByCoordinates(int prmX, int prmY) => mapCells.FirstOrDefault(cell => cell.x == prmX && cell.y == prmY);
         public bool get_Puede_Luchar_Contra_Grupo_Monstruos(int monstruos_minimos, int monstruos_maximos, int nivel_minimo, int nivel_maximo, List<int> monstruos_prohibidos, List<int> monstruos_obligatorios) => get_Grupo_Monstruos(monstruos_minimos, monstruos_maximos, nivel_minimo, nivel_maximo, monstruos_prohibidos, monstruos_obligatorios).Count > 0;
 
         // si el destino es una celda teleport, aunque haya un monstruo encima de la celda no causara agresion
-        public List<Celda> celdas_ocupadas() => entidades.Values.Select(c => c.celda).ToList();
-        public List<Npcs> lista_npcs() => entidades.Values.Where(n => n is Npcs).Select(n => n as Npcs).ToList();
-        public List<Monstruos> lista_monstruos() => entidades.Values.Where(n => n is Monstruos).Select(n => n as Monstruos).ToList();
-        public List<Personajes> lista_personajes() => entidades.Values.Where(n => n is Personajes).Select(n => n as Personajes).ToList();
+        public List<Cell> celdas_ocupadas() => entities.Values.Select(c => c.celda).ToList();
+        public List<Npcs> lista_npcs() => entities.Values.Where(n => n is Npcs).Select(n => n as Npcs).ToList();
+        public List<Monstruos> lista_monstruos() => entities.Values.Where(n => n is Monstruos).Select(n => n as Monstruos).ToList();
+        public List<Personajes> lista_personajes() => entities.Values.Where(n => n is Personajes).Select(n => n as Personajes).ToList();
 
         public List<Monstruos> get_Grupo_Monstruos(int monstruos_minimos, int monstruos_maximos, int nivel_minimo, int nivel_maximo, List<int> monstruos_prohibidos, List<int> monstruos_obligatorios)
         {
@@ -94,7 +94,7 @@ namespace Bot_Dofus_1._29._1.Otros.Mapas
                 if (grupo_monstruo.get_Total_Nivel_Grupo < nivel_minimo || grupo_monstruo.get_Total_Nivel_Grupo > nivel_maximo)
                     continue;
 
-                if (grupo_monstruo.celda.tipo == TipoCelda.CELDA_TELEPORT)
+                if (grupo_monstruo.celda.cellType == CellTypes.TELEPORT_CELL)
                     continue;
 
                 bool es_valido = true;
@@ -129,49 +129,49 @@ namespace Bot_Dofus_1._29._1.Otros.Mapas
             return grupos_monstruos_disponibles;
         }
 
-        public void get_Evento_Mapa_Cambiado() => mapa_actualizado?.Invoke();
-        public void evento_Entidad_Actualizada() => entidades_actualizadas?.Invoke();
+        public void GetMapRefreshEvent() => mapRefreshEvent?.Invoke();
+        public void GetEntitiesRefreshEvent() => entitiesRefreshEvent?.Invoke();
 
         #region Metodos de descompresion
-        public void descomprimir_mapa(string mapa_data)
+        public void DecompressMap(string prmMapData)
         {
-            celdas = new Celda[mapa_data.Length / 10];
-            string valores_celda;
+            mapCells = new Cell[prmMapData.Length / 10];
+            string cells_value;
 
-            for (int i = 0; i < mapa_data.Length; i += 10)
+            for (int i = 0; i < prmMapData.Length; i += 10)
             {
-                valores_celda = mapa_data.Substring(i, 10);
-                celdas[i / 10] = descompimir_Celda(valores_celda, Convert.ToInt16(i / 10));
+                cells_value = prmMapData.Substring(i, 10);
+                mapCells[i / 10] = DecompressCell(cells_value, Convert.ToInt16(i / 10));
             }
         }
 
-        public Celda descompimir_Celda(string celda_data, short id_celda)
+        public Cell DecompressCell(string prmCellData, short prmCellId)
         {
-            byte[] informacion_celda = new byte[celda_data.Length];
+            byte[] cellInformations = new byte[prmCellData.Length];
 
-            for (int i = 0; i < celda_data.Length; i++)
-                informacion_celda[i] = Convert.ToByte(Hash.get_Hash(celda_data[i]));
+            for (int i = 0; i < prmCellData.Length; i++)
+                cellInformations[i] = Convert.ToByte(Hash.get_Hash(prmCellData[i]));
 
-            TipoCelda tipo = (TipoCelda)((informacion_celda[2] & 56) >> 3);
-            bool activa = (informacion_celda[0] & 32) >> 5 != 0;
-            bool es_linea_vision = (informacion_celda[0] & 1) != 1;
-            bool tiene_objeto_interactivo = ((informacion_celda[7] & 2) >> 1) != 0;
-            short layer_objeto_2_num = Convert.ToInt16(((informacion_celda[0] & 2) << 12) + ((informacion_celda[7] & 1) << 12) + (informacion_celda[8] << 6) + informacion_celda[9]);
-            short layer_objeto_1_num = Convert.ToInt16(((informacion_celda[0] & 4) << 11) + ((informacion_celda[4] & 1) << 12) + (informacion_celda[5] << 6) + informacion_celda[6]);
-            byte nivel = Convert.ToByte(informacion_celda[1] & 15);
-            byte slope = Convert.ToByte((informacion_celda[4] & 60) >> 2);
+            CellTypes tipo = (CellTypes)((cellInformations[2] & 56) >> 3);
+            bool activa = (cellInformations[0] & 32) >> 5 != 0;
+            bool es_linea_vision = (cellInformations[0] & 1) != 1;
+            bool tiene_objeto_interactivo = ((cellInformations[7] & 2) >> 1) != 0;
+            short layer_objeto_2_num = Convert.ToInt16(((cellInformations[0] & 2) << 12) + ((cellInformations[7] & 1) << 12) + (cellInformations[8] << 6) + cellInformations[9]);
+            short layer_objeto_1_num = Convert.ToInt16(((cellInformations[0] & 4) << 11) + ((cellInformations[4] & 1) << 12) + (cellInformations[5] << 6) + cellInformations[6]);
+            byte nivel = Convert.ToByte(cellInformations[1] & 15);
+            byte slope = Convert.ToByte((cellInformations[4] & 60) >> 2);
 
 
-            return new Celda(id_celda, activa, tipo, es_linea_vision, nivel, slope, tiene_objeto_interactivo ? layer_objeto_2_num : Convert.ToInt16(-1), layer_objeto_1_num, layer_objeto_2_num, this);
+            return new Cell(prmCellId, activa, tipo, es_linea_vision, nivel, slope, tiene_objeto_interactivo ? layer_objeto_2_num : Convert.ToInt16(-1), layer_objeto_1_num, layer_objeto_2_num, this);
         }
 
 
-        public void getTeleportCell(Celda[] cells)
+        public void getTeleportCell(Cell[] cells)
         {
-            List<Celda> cellsToManipulate = cells.ToList().Where(c => c.es_Teleport()).ToList();
+            List<Cell> cellsToManipulate = cells.ToList().Where(c => c.IsTeleportCell()).ToList();
             cellsToManipulate.ForEach(cell =>
             {
-                CellsTeleport.Add(cell.id);
+                CellsTeleport.Add(cell.cellId);
             });
         }
 
@@ -234,31 +234,31 @@ namespace Bot_Dofus_1._29._1.Otros.Mapas
 
         #region Zona Dispose
         public void Dispose() => Dispose(true);
-        ~Mapa() => Dispose(false);
+        ~Map() => Dispose(false);
 
         public void Clear()
         {
-            id = 0;
+            mapId = 0;
             x = 0;
             y = 0;
-            entidades.Clear();
-            interactivos.Clear();
+            entities.Clear();
+            interactives.Clear();
             CellsTeleport.Clear();
-            celdas = null;
+            mapCells = null;
         }
 
         protected virtual void Dispose(bool disposing)
         {
-            if (disposed)
+            if (_disposed)
                 return;
 
-            entidades.Clear();
-            interactivos.Clear();
+            entities.Clear();
+            interactives.Clear();
 
-            celdas = null;
-            entidades = null;
+            mapCells = null;
+            entities = null;
             CellsTeleport = null;
-            disposed = true;
+            _disposed = true;
         }
         #endregion
     }
